@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Local TF2 Craft Tracker v1 core.
 
 Fetches the TF2 item schema and a player's inventory, then exports one row per
@@ -55,7 +55,7 @@ MANUAL_DEFINDEX_OVERRIDES = {"large luchadore": [380]}
 
 
 def name_key(name: object) -> str:
-    value = str(name or "").strip().replace("’", "'").lower()
+    value = str(name or "").strip().replace("вЂ™", "'").lower()
     if value.startswith("the "):
         value = value[4:]
     value = "".join(c for c in unicodedata.normalize("NFKD", value) if not unicodedata.combining(c))
@@ -123,30 +123,43 @@ class SteamClient:
         query = dict(params)
         query["key"] = self.api_key
         url = f"{API}/{endpoint}/v1/?{urlencode(query)}"
-        for attempt in range(3):  # initial request + max two retries
+
+        for attempt in range(3):
             self._wait_turn()
             request = Request(url, headers={"User-Agent": USER_AGENT})
             self.last_request_at = time.monotonic()
+
             try:
                 with urlopen(request, timeout=self.timeout) as response:
                     return json.load(response)
+
             except HTTPError as exc:
                 if exc.code == 429:
                     wait = self._retry_after_seconds(exc)
                     wait = max(RATE_LIMIT_FALLBACK_WAIT, wait or 0)
                     raise RuntimeError(
-                        f"Steam вернул HTTP 429. Запросы остановлены; повторить можно не раньше чем через {int(wait)} сек."
-                    ) from exc
+                        f"Steam API HTTP 429: запросы остановлены. Повторите не ранее чем через {int(wait)} секунд."
+                    ) from None
+
                 if exc.code in (401, 403):
-                    raise RuntimeError(f"Steam вернул HTTP {exc.code}: проверь API Key и доступ к данным.") from exc
+                    raise RuntimeError(
+                        f"Steam API HTTP {exc.code}: check API Key and access."
+                    ) from None
+
                 if exc.code not in (500, 502, 503, 504) or attempt >= 2:
-                    raise RuntimeError(f"{endpoint}: HTTP {exc.code}") from exc
-                time.sleep(RETRY_WAITS[attempt])
-            except (URLError, TimeoutError, OSError) as exc:
+                    raise RuntimeError(
+                        f"{endpoint}: Steam API returned HTTP {exc.code}."
+                    ) from None
+
+            except (URLError, TimeoutError, OSError):
                 if attempt >= 2:
-                    raise RuntimeError(f"{endpoint}: ошибка соединения со Steam API: {exc}") from exc
-                time.sleep(RETRY_WAITS[attempt])
-        raise RuntimeError(f"{endpoint}: исчерпаны попытки запроса")
+                    raise RuntimeError(
+                        f"{endpoint}: network connection error communicating with Steam API."
+                    ) from None
+
+            time.sleep(RETRY_WAITS[attempt])
+
+        raise RuntimeError(f"{endpoint}: Steam API request failed.")
 
     def get_schema(self):
         start = 0
@@ -160,7 +173,7 @@ class SteamClient:
                 raise RuntimeError(f"GetSchemaItems: status={status}")
             chunk = result.get("items", [])
             if not isinstance(chunk, list):
-                raise RuntimeError("GetSchemaItems: некорректный список items")
+                raise RuntimeError("GetSchemaItems: РЅРµРєРѕСЂСЂРµРєС‚РЅС‹Р№ СЃРїРёСЃРѕРє items")
             all_items.extend(chunk)
             next_start = as_int(result.get("next"))
             if not next_start or next_start in visited or not chunk:
@@ -168,7 +181,7 @@ class SteamClient:
             visited.add(next_start)
             start = next_start
         if len(all_items) < 500:
-            raise RuntimeError(f"Схема Steam неполная: получено только {len(all_items)} записей")
+            raise RuntimeError(f"РЎС…РµРјР° Steam РЅРµРїРѕР»РЅР°СЏ: РїРѕР»СѓС‡РµРЅРѕ С‚РѕР»СЊРєРѕ {len(all_items)} Р·Р°РїРёСЃРµР№")
         return all_items
 
     def get_player_items(self, steam_id64: str):
@@ -176,13 +189,13 @@ class SteamClient:
         result = response.get("result", {})
         if as_int(result.get("status")) != 1:
             raise RuntimeError(
-                "GetPlayerItems не вернул успешный статус. Проверь открытость инвентаря TF2 и SteamID64."
+                "GetPlayerItems РЅРµ РІРµСЂРЅСѓР» СѓСЃРїРµС€РЅС‹Р№ СЃС‚Р°С‚СѓСЃ. РџСЂРѕРІРµСЂСЊ РѕС‚РєСЂС‹С‚РѕСЃС‚СЊ РёРЅРІРµРЅС‚Р°СЂСЏ TF2 Рё SteamID64."
             )
         items = result.get("items")
         if not isinstance(items, list):
-            raise RuntimeError("GetPlayerItems: отсутствует корректный массив items")
+            raise RuntimeError("GetPlayerItems: РѕС‚СЃСѓС‚СЃС‚РІСѓРµС‚ РєРѕСЂСЂРµРєС‚РЅС‹Р№ РјР°СЃСЃРёРІ items")
         if not items:
-            raise RuntimeError("Steam вернул пустой инвентарь; экспорт остановлен, чтобы не затереть предыдущие данные")
+            raise RuntimeError("Steam РІРµСЂРЅСѓР» РїСѓСЃС‚РѕР№ РёРЅРІРµРЅС‚Р°СЂСЊ; СЌРєСЃРїРѕСЂС‚ РѕСЃС‚Р°РЅРѕРІР»РµРЅ, С‡С‚РѕР±С‹ РЅРµ Р·Р°С‚РµСЂРµС‚СЊ РїСЂРµРґС‹РґСѓС‰РёРµ РґР°РЅРЅС‹Рµ")
         return items
 
 
@@ -193,7 +206,7 @@ def load_json_items(path: str):
     result = raw.get("result", raw) if isinstance(raw, dict) else {}
     items = result.get("items", [])
     if not isinstance(items, list):
-        raise ValueError(f"В {path} нет массива items")
+        raise ValueError(f"Р’ {path} РЅРµС‚ РјР°СЃСЃРёРІР° items")
     return items
 
 
@@ -207,7 +220,7 @@ def get_attr(item: dict, defindex: int):
 def paint_name(item: dict) -> str:
     attr = get_attr(item, ATTR_PAINT)
     if not attr:
-        return "Нет"
+        return "РќРµС‚"
     # For TF2 paint (set item tint RGB), Steam returns `value` as the
     # IEEE-754 bit representation, while `float_value` contains the actual
     # packed RGB integer. Prefer float_value; using value creates bogus colors.
@@ -215,12 +228,12 @@ def paint_name(item: dict) -> str:
     if value is None:
         value = as_int(attr.get("value"))
     if value is None:
-        return "Неизвестное значение краски"
+        return "РќРµРёР·РІРµСЃС‚РЅРѕРµ Р·РЅР°С‡РµРЅРёРµ РєСЂР°СЃРєРё"
     if value in PAINT_NAMES:
         return PAINT_NAMES[value]
     # Steam's paint attribute is an RGB decimal value.
     rgb = value & 0xFFFFFF
-    return f"Неизвестная краска (#{rgb:06X})"
+    return f"РќРµРёР·РІРµСЃС‚РЅР°СЏ РєСЂР°СЃРєР° (#{rgb:06X})"
 
 
 def item_level(item: dict):
@@ -294,14 +307,14 @@ def process_inventory(schema: list, inventory: list, catalog: dict, account_id: 
             crafted_by_key[key] += 1
         rows.append({
             "Asset ID": str(item.get("id", "")),
-            "Название": item_name,
-            "Категория": baseline.get("category") or "Unknown class",
+            "РќР°Р·РІР°РЅРёРµ": item_name,
+            "РљР°С‚РµРіРѕСЂРёСЏ": baseline.get("category") or "Unknown class",
             "Defindex": defindex,
             "Paint": paint_name(item),
             "Level": item_level(item) if item_level(item) is not None else "",
             "Craft #": craft_number(item),
-            "Crafted by Me": "Да" if maker else "Нет",
-            "Способ": baseline.get("recipe") or "Стандартная ковка",
+            "Crafted by Me": "Р”Р°" if maker else "РќРµС‚",
+            "РЎРїРѕСЃРѕР±": baseline.get("recipe") or "РЎС‚Р°РЅРґР°СЂС‚РЅР°СЏ РєРѕРІРєР°",
         })
 
     total_names = len(catalog_by_key)
@@ -323,7 +336,7 @@ def process_inventory(schema: list, inventory: list, catalog: dict, account_id: 
         ),
         "unmatched_inventory_items_excluded": len(inventory) - len(rows),
     }
-    rows.sort(key=lambda row: (row["Название"].casefold(), row["Asset ID"]))
+    rows.sort(key=lambda row: (row["РќР°Р·РІР°РЅРёРµ"].casefold(), row["Asset ID"]))
     return rows, summary
 
 
@@ -332,7 +345,7 @@ def write_outputs(output_dir: Path, rows: list, summary: dict, steam_id64: str):
     csv_path = output_dir / "tf2_inventory_items.csv"
     json_path = output_dir / "tf2_last_successful_sync.json"
     summary_path = output_dir / "tf2_collection_summary.json"
-    fields = ["Asset ID", "Название", "Категория", "Defindex", "Paint", "Level", "Craft #", "Crafted by Me", "Способ"]
+    fields = ["Asset ID", "РќР°Р·РІР°РЅРёРµ", "РљР°С‚РµРіРѕСЂРёСЏ", "Defindex", "Paint", "Level", "Craft #", "Crafted by Me", "РЎРїРѕСЃРѕР±"]
     temp_csv = csv_path.with_suffix(".csv.tmp")
     with temp_csv.open("w", encoding="utf-8-sig", newline="") as fp:
         writer = csv.DictWriter(fp, fieldnames=fields)
@@ -361,12 +374,12 @@ def main():
     api_key = args.api_key.strip() or env_value("STEAM_API_KEY")
     steam_id64 = args.steam_id64.strip() or env_value("STEAM_ID64")
     if not steam_id64.isascii() or not steam_id64.isdecimal() or len(steam_id64) != 17:
-        parser.error("SteamID64 должен состоять ровно из 17 цифр")
+        parser.error("SteamID64 РґРѕР»Р¶РµРЅ СЃРѕСЃС‚РѕСЏС‚СЊ СЂРѕРІРЅРѕ РёР· 17 С†РёС„СЂ")
     account_id = int(steam_id64) - 76561197960265728
     if not 0 < account_id <= 0xFFFFFFFF:
-        parser.error("Указан некорректный индивидуальный SteamID64")
+        parser.error("РЈРєР°Р·Р°РЅ РЅРµРєРѕСЂСЂРµРєС‚РЅС‹Р№ РёРЅРґРёРІРёРґСѓР°Р»СЊРЅС‹Р№ SteamID64")
     if not api_key and not (args.schema_json and args.inventory_json):
-        parser.error("Укажи STEAM_API_KEY или передай оба JSON-файла для офлайн-теста")
+        parser.error("РЈРєР°Р¶Рё STEAM_API_KEY РёР»Рё РїРµСЂРµРґР°Р№ РѕР±Р° JSON-С„Р°Р№Р»Р° РґР»СЏ РѕС„Р»Р°Р№РЅ-С‚РµСЃС‚Р°")
 
     try:
         catalog = json.loads(Path(args.catalog).read_text(encoding="utf-8"))
@@ -379,33 +392,33 @@ def main():
             inventory = client.get_player_items(steam_id64)
         rows, summary = process_inventory(schema, inventory, catalog, account_id)
         if not rows:
-            raise RuntimeError("В инвентаре не найдено ни одной шапки из каталога; предыдущий успешный экспорт сохранён")
+            raise RuntimeError("Р’ РёРЅРІРµРЅС‚Р°СЂРµ РЅРµ РЅР°Р№РґРµРЅРѕ РЅРё РѕРґРЅРѕР№ С€Р°РїРєРё РёР· РєР°С‚Р°Р»РѕРіР°; РїСЂРµРґС‹РґСѓС‰РёР№ СѓСЃРїРµС€РЅС‹Р№ СЌРєСЃРїРѕСЂС‚ СЃРѕС…СЂР°РЅС‘РЅ")
         paths = write_outputs(Path(args.output_dir), rows, summary, steam_id64)
-        print("Синхронизация завершена")
-        print(f"Всего наименований в каталоге: {summary['total_catalog_names']}")
-        print(f"Имеется уникальных наименований: {summary['owned_unique_names']}")
-        print(f"Экземпляров шапок: {summary['inventory_hat_instances']}")
-        print(f"Дубликатов сверх первого экземпляра: {summary['duplicate_instances']}")
-        print(f"Скрафтил лично: {summary['crafted_by_me_instances']}")
-        print(f"Прогресс коллекции: {summary['collection_progress_percent']:.2f}%")
+        print("РЎРёРЅС…СЂРѕРЅРёР·Р°С†РёСЏ Р·Р°РІРµСЂС€РµРЅР°")
+        print(f"Р’СЃРµРіРѕ РЅР°РёРјРµРЅРѕРІР°РЅРёР№ РІ РєР°С‚Р°Р»РѕРіРµ: {summary['total_catalog_names']}")
+        print(f"РРјРµРµС‚СЃСЏ СѓРЅРёРєР°Р»СЊРЅС‹С… РЅР°РёРјРµРЅРѕРІР°РЅРёР№: {summary['owned_unique_names']}")
+        print(f"Р­РєР·РµРјРїР»СЏСЂРѕРІ С€Р°РїРѕРє: {summary['inventory_hat_instances']}")
+        print(f"Р”СѓР±Р»РёРєР°С‚РѕРІ СЃРІРµСЂС… РїРµСЂРІРѕРіРѕ СЌРєР·РµРјРїР»СЏСЂР°: {summary['duplicate_instances']}")
+        print(f"РЎРєСЂР°С„С‚РёР» Р»РёС‡РЅРѕ: {summary['crafted_by_me_instances']}")
+        print(f"РџСЂРѕРіСЂРµСЃСЃ РєРѕР»Р»РµРєС†РёРё: {summary['collection_progress_percent']:.2f}%")
         print("CSV:", paths[0])
-        print("Кэш:", paths[1])
+        print("РљСЌС€:", paths[1])
         if summary["names_without_schema_defindex"]:
-            print("ВНИМАНИЕ: не сопоставлены с Defindex:", ", ".join(summary["names_without_schema_defindex"]))
+            print("Р’РќРРњРђРќРР•: РЅРµ СЃРѕРїРѕСЃС‚Р°РІР»РµРЅС‹ СЃ Defindex:", ", ".join(summary["names_without_schema_defindex"]))
     except (OSError, ValueError, KeyError, RuntimeError, HTTPError, URLError) as exc:
-        print("Ошибка:", exc, file=sys.stderr)
+        print("РћС€РёР±РєР°:", exc, file=sys.stderr)
         cache_path = Path(args.output_dir) / "tf2_last_successful_sync.json"
         if cache_path.is_file():
             try:
                 cached = json.loads(cache_path.read_text(encoding="utf-8"))
                 cached_summary = cached.get("summary", {})
-                print("\nПоказаны данные последней успешной синхронизации — ОНИ МОГУТ БЫТЬ УСТАРЕВШИМИ.")
-                print("Последнее успешное обновление:", cached.get("updated_at", "неизвестно"))
-                print("Прогресс коллекции:", str(cached_summary.get("collection_progress_percent", "—")) + "%")
-                print("Имеется наименований:", cached_summary.get("owned_unique_names", "—"))
-                print("Дубликатов:", cached_summary.get("duplicate_instances", "—"))
+                print("\nРџРѕРєР°Р·Р°РЅС‹ РґР°РЅРЅС‹Рµ РїРѕСЃР»РµРґРЅРµР№ СѓСЃРїРµС€РЅРѕР№ СЃРёРЅС…СЂРѕРЅРёР·Р°С†РёРё вЂ” РћРќР РњРћР“РЈРў Р‘Р«РўР¬ РЈРЎРўРђР Р•Р’РЁРРњР.")
+                print("РџРѕСЃР»РµРґРЅРµРµ СѓСЃРїРµС€РЅРѕРµ РѕР±РЅРѕРІР»РµРЅРёРµ:", cached.get("updated_at", "РЅРµРёР·РІРµСЃС‚РЅРѕ"))
+                print("РџСЂРѕРіСЂРµСЃСЃ РєРѕР»Р»РµРєС†РёРё:", str(cached_summary.get("collection_progress_percent", "вЂ”")) + "%")
+                print("РРјРµРµС‚СЃСЏ РЅР°РёРјРµРЅРѕРІР°РЅРёР№:", cached_summary.get("owned_unique_names", "вЂ”"))
+                print("Р”СѓР±Р»РёРєР°С‚РѕРІ:", cached_summary.get("duplicate_instances", "вЂ”"))
             except (OSError, ValueError):
-                print("Не удалось прочитать локальный кэш предыдущей синхронизации.")
+                print("РќРµ СѓРґР°Р»РѕСЃСЊ РїСЂРѕС‡РёС‚Р°С‚СЊ Р»РѕРєР°Р»СЊРЅС‹Р№ РєСЌС€ РїСЂРµРґС‹РґСѓС‰РµР№ СЃРёРЅС…СЂРѕРЅРёР·Р°С†РёРё.")
         sys.exit(1)
 
 
