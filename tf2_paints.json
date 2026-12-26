@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "description": "Local TF2 cosmetic paint lookup. Team RED/BLU RGB variants intentionally map to one paint name.",
+  "sources": [
+    "Team Fortress 2 Wiki: https://wiki.teamfortress.com/wiki/Paint_Can (paint names/reference)",
+    "Steam Community TF2 Paint RGB guide: https://steamcommunity.com/sharedfiles/filedetails/?id=216303891 (RGB values)",
+    "SigMod item definitions: https://sigwiki.potato.tf/index.php/List_of_item_definitions (paint item definitions)"
+  ],
+  "count_unique_paints": 29,
+  "count_rgb_values": 36,
+  "rgb_values": {
+    "3100495": {
+      "name": "A Color Similar to Slate",
+      "type": "single"
+    },
+    "8208497": {
+      "name": "A Deep Commitment to Purple",
+      "type": "single"
+    },
+    "1315860": {
+      "name": "A Distinctive Lack of Hue",
+      "type": "single"
+    },
+    "12377523": {
+      "name": "A Mann's Mint",
+      "type": "single"
+    },
+    "2960676": {
+      "name": "After Eight",
+      "type": "single"
+    },
+    "8289918": {
+      "name": "Aged Moustache Grey",
+      "type": "single"
+    },
+    "15132390": {
+      "name": "An Extraordinary Abundance of Tinge",
+      "type": "single"
+    },
+    "15185211": {
+      "name": "Australium Gold",
+      "type": "single"
+    },
+    "14204632": {
+      "name": "Color No. 216-190-216",
+      "type": "single"
+    },
+    "15308410": {
+      "name": "Dark Salmon Injustice",
+      "type": "single"
+    },
+    "8421376": {
+      "name": "Drably Olive",
+      "type": "single"
+    },
+    "7511618": {
+      "name": "Indubitably Green",
+      "type": "single"
+    },
+    "13595446": {
+      "name": "Mann Co. Orange",
+      "type": "single"
+    },
+    "10843461": {
+      "name": "Muskelmannbraun",
+      "type": "single"
+    },
+    "5322826": {
+      "name": "Noble Hatter's Violet",
+      "type": "single"
+    },
+    "12955537": {
+      "name": "Peculiarly Drab Tincture",
+      "type": "single"
+    },
+    "16738740": {
+      "name": "Pink as Hell",
+      "type": "single"
+    },
+    "6901050": {
+      "name": "Radigan Conagher Brown",
+      "type": "single"
+    },
+    "3329330": {
+      "name": "The Bitter Taste of Defeat and Lime",
+      "type": "single"
+    },
+    "15787660": {
+      "name": "The Color of a Gentlemann's Business Pants",
+      "type": "single"
+    },
+    "8154199": {
+      "name": "Ye Olde Rustic Colour",
+      "type": "single"
+    },
+    "4345659": {
+      "name": "Zepheniah's Greed",
+      "type": "single"
+    },
+    "6637376": {
+      "name": "An Air of Debonair",
+      "type": "team"
+    },
+    "2636109": {
+      "name": "An Air of Debonair",
+      "type": "team"
+    },
+    "3874595": {
+      "name": "Balaclavas Are Forever",
+      "type": "team"
+    },
+    "1581885": {
+      "name": "Balaclavas Are Forever",
+      "type": "team"
+    },
+    "12807213": {
+      "name": "Cream Spirit",
+      "type": "team"
+    },
+    "12091445": {
+      "name": "Cream Spirit",
+      "type": "team"
+    },
+    "4732984": {
+      "name": "Operator's Overalls",
+      "type": "team"
+    },
+    "3686984": {
+      "name": "Operator's Overalls",
+      "type": "team"
+    },
+    "12073019": {
+      "name": "Team Spirit",
+      "type": "team"
+    },
+    "5801378": {
+      "name": "Team Spirit",
+      "type": "team"
+    },
+    "8400928": {
+      "name": "The Value of Teamwork",
+      "type": "team"
+    },
+    "2452877": {
+      "name": "The Value of Teamwork",
+      "type": "team"
+    },
+    "11049612": {
+      "name": "Waterlogged Lab Coat",
+      "type": "team"
+    },
+    "8626083": {
+      "name": "Waterlogged Lab Coat",
+      "type": "team"
+    }
+  }
+}

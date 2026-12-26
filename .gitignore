@@ -33,3 +33,13 @@ tf2_verified_catalog.csv
 tf2_verified_catalog.json
 tf2_each_hat_checklist_*.xlsx
 ~$*.xlsx
+
+# TF2 Craft Tracker local data
+tf2_user_config.json
+output/
+tf2_inventory_items.csv
+tf2_last_successful_sync.json
+tf2_collection_summary.json
+
+# Local backups
+*_backup.py
