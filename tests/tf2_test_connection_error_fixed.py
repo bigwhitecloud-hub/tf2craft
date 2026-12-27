@@ -48,7 +48,7 @@ pacing_waits = [value for value in sleep_calls if math.isclose(value, 2.0, abs_t
 
 assert retry_waits == [30, 120], f"Unexpected retry waits: {sleep_calls}"
 assert len(pacing_waits) == 2, f"Expected two ~2-second pacing waits: {sleep_calls}"
-assert "соедин" in error_text.lower() or "connection" in error_text.lower() or "url" in error_text.lower(), \
+assert "connection" in error_text.lower() or "url" in error_text.lower(), \
     f"Error message does not clearly indicate a connection problem: {error_text}"
 
 print("PASS: connection failure is reported.")

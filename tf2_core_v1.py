@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Local TF2 Craft Tracker v1 core.
 
 Fetches the TF2 item schema and a player's inventory, then exports one row per
@@ -37,6 +37,18 @@ ATTR_CRAFT_NUMBER = 229
 
 # Paint names are loaded from the bundled local tf2_paints.json file.
 # Both RED and BLU RGB values of a team paint map to the same display name.
+def format_crafting_method(value):
+    """Normalize legacy Russian catalog labels for English CSV output."""
+    if not value:
+        return "Standard crafting"
+    text = str(value).strip()
+    translations = {
+        "стандартная ковка": "Standard crafting",
+        "особый рецепт": "Special recipe",
+    }
+    return translations.get(text.casefold(), text)
+
+
 def load_paint_names():
     path = Path(__file__).with_name("tf2_paints.json")
     if not path.is_file():
@@ -55,7 +67,7 @@ MANUAL_DEFINDEX_OVERRIDES = {"large luchadore": [380]}
 
 
 def name_key(name: object) -> str:
-    value = str(name or "").strip().replace("вЂ™", "'").lower()
+    value = str(name or "").strip().replace("’", "'").lower()
     if value.startswith("the "):
         value = value[4:]
     value = "".join(c for c in unicodedata.normalize("NFKD", value) if not unicodedata.combining(c))
@@ -138,7 +150,7 @@ class SteamClient:
                     wait = self._retry_after_seconds(exc)
                     wait = max(RATE_LIMIT_FALLBACK_WAIT, wait or 0)
                     raise RuntimeError(
-                        f"Steam API HTTP 429: запросы остановлены. Повторите не ранее чем через {int(wait)} секунд."
+                        f"Steam API HTTP 429: requests stopped. Retry no earlier than {int(wait)} seconds."
                     ) from None
 
                 if exc.code in (401, 403):
@@ -173,7 +185,7 @@ class SteamClient:
                 raise RuntimeError(f"GetSchemaItems: status={status}")
             chunk = result.get("items", [])
             if not isinstance(chunk, list):
-                raise RuntimeError("GetSchemaItems: РЅРµРєРѕСЂСЂРµРєС‚РЅС‹Р№ СЃРїРёСЃРѕРє items")
+                raise RuntimeError("GetSchemaItems: invalid list items")
             all_items.extend(chunk)
             next_start = as_int(result.get("next"))
             if not next_start or next_start in visited or not chunk:
@@ -181,7 +193,7 @@ class SteamClient:
             visited.add(next_start)
             start = next_start
         if len(all_items) < 500:
-            raise RuntimeError(f"РЎС…РµРјР° Steam РЅРµРїРѕР»РЅР°СЏ: РїРѕР»СѓС‡РµРЅРѕ С‚РѕР»СЊРєРѕ {len(all_items)} Р·Р°РїРёСЃРµР№")
+            raise RuntimeError(f"Steam schema is incomplete: received only {len(all_items)} records")
         return all_items
 
     def get_player_items(self, steam_id64: str):
@@ -189,13 +201,13 @@ class SteamClient:
         result = response.get("result", {})
         if as_int(result.get("status")) != 1:
             raise RuntimeError(
-                "GetPlayerItems РЅРµ РІРµСЂРЅСѓР» СѓСЃРїРµС€РЅС‹Р№ СЃС‚Р°С‚СѓСЃ. РџСЂРѕРІРµСЂСЊ РѕС‚РєСЂС‹С‚РѕСЃС‚СЊ РёРЅРІРµРЅС‚Р°СЂСЏ TF2 Рё SteamID64."
+                "GetPlayerItems did not return a successful status. Check TF2 inventory privacy settings and SteamID64."
             )
         items = result.get("items")
         if not isinstance(items, list):
-            raise RuntimeError("GetPlayerItems: РѕС‚СЃСѓС‚СЃС‚РІСѓРµС‚ РєРѕСЂСЂРµРєС‚РЅС‹Р№ РјР°СЃСЃРёРІ items")
+            raise RuntimeError("GetPlayerItems: is missing a valid items array items")
         if not items:
-            raise RuntimeError("Steam РІРµСЂРЅСѓР» РїСѓСЃС‚РѕР№ РёРЅРІРµРЅС‚Р°СЂСЊ; СЌРєСЃРїРѕСЂС‚ РѕСЃС‚Р°РЅРѕРІР»РµРЅ, С‡С‚РѕР±С‹ РЅРµ Р·Р°С‚РµСЂРµС‚СЊ РїСЂРµРґС‹РґСѓС‰РёРµ РґР°РЅРЅС‹Рµ")
+            raise RuntimeError("Steam returned an empty inventory; export stopped to avoid overwriting previous data")
         return items
 
 
@@ -206,7 +218,7 @@ def load_json_items(path: str):
     result = raw.get("result", raw) if isinstance(raw, dict) else {}
     items = result.get("items", [])
     if not isinstance(items, list):
-        raise ValueError(f"Р’ {path} РЅРµС‚ РјР°СЃСЃРёРІР° items")
+        raise ValueError(f"File {path} does not contain an items array")
     return items
 
 
@@ -220,7 +232,7 @@ def get_attr(item: dict, defindex: int):
 def paint_name(item: dict) -> str:
     attr = get_attr(item, ATTR_PAINT)
     if not attr:
-        return "РќРµС‚"
+        return "None"
     # For TF2 paint (set item tint RGB), Steam returns `value` as the
     # IEEE-754 bit representation, while `float_value` contains the actual
     # packed RGB integer. Prefer float_value; using value creates bogus colors.
@@ -228,12 +240,12 @@ def paint_name(item: dict) -> str:
     if value is None:
         value = as_int(attr.get("value"))
     if value is None:
-        return "РќРµРёР·РІРµСЃС‚РЅРѕРµ Р·РЅР°С‡РµРЅРёРµ РєСЂР°СЃРєРё"
+        return "Unknown paint value"
     if value in PAINT_NAMES:
         return PAINT_NAMES[value]
     # Steam's paint attribute is an RGB decimal value.
     rgb = value & 0xFFFFFF
-    return f"РќРµРёР·РІРµСЃС‚РЅР°СЏ РєСЂР°СЃРєР° (#{rgb:06X})"
+    return f"Unknown paint (#{rgb:06X})"
 
 
 def item_level(item: dict):
@@ -307,14 +319,14 @@ def process_inventory(schema: list, inventory: list, catalog: dict, account_id: 
             crafted_by_key[key] += 1
         rows.append({
             "Asset ID": str(item.get("id", "")),
-            "РќР°Р·РІР°РЅРёРµ": item_name,
-            "РљР°С‚РµРіРѕСЂРёСЏ": baseline.get("category") or "Unknown class",
+            "Name": item_name,
+            "Category": baseline.get("category") or "Unknown class",
             "Defindex": defindex,
             "Paint": paint_name(item),
             "Level": item_level(item) if item_level(item) is not None else "",
             "Craft #": craft_number(item),
-            "Crafted by Me": "Р”Р°" if maker else "РќРµС‚",
-            "РЎРїРѕСЃРѕР±": baseline.get("recipe") or "РЎС‚Р°РЅРґР°СЂС‚РЅР°СЏ РєРѕРІРєР°",
+            "Crafted by Me": "Yes" if maker else "No",
+            "Method": format_crafting_method(baseline.get("recipe")),
         })
 
     total_names = len(catalog_by_key)
@@ -336,7 +348,7 @@ def process_inventory(schema: list, inventory: list, catalog: dict, account_id: 
         ),
         "unmatched_inventory_items_excluded": len(inventory) - len(rows),
     }
-    rows.sort(key=lambda row: (row["РќР°Р·РІР°РЅРёРµ"].casefold(), row["Asset ID"]))
+    rows.sort(key=lambda row: (row["Name"].casefold(), row["Asset ID"]))
     return rows, summary
 
 
@@ -345,7 +357,7 @@ def write_outputs(output_dir: Path, rows: list, summary: dict, steam_id64: str):
     csv_path = output_dir / "tf2_inventory_items.csv"
     json_path = output_dir / "tf2_last_successful_sync.json"
     summary_path = output_dir / "tf2_collection_summary.json"
-    fields = ["Asset ID", "РќР°Р·РІР°РЅРёРµ", "РљР°С‚РµРіРѕСЂРёСЏ", "Defindex", "Paint", "Level", "Craft #", "Crafted by Me", "РЎРїРѕСЃРѕР±"]
+    fields = ["Asset ID", "Name", "Category", "Defindex", "Paint", "Level", "Craft #", "Crafted by Me", "Method"]
     temp_csv = csv_path.with_suffix(".csv.tmp")
     with temp_csv.open("w", encoding="utf-8-sig", newline="") as fp:
         writer = csv.DictWriter(fp, fieldnames=fields)
@@ -374,12 +386,12 @@ def main():
     api_key = args.api_key.strip() or env_value("STEAM_API_KEY")
     steam_id64 = args.steam_id64.strip() or env_value("STEAM_ID64")
     if not steam_id64.isascii() or not steam_id64.isdecimal() or len(steam_id64) != 17:
-        parser.error("SteamID64 РґРѕР»Р¶РµРЅ СЃРѕСЃС‚РѕСЏС‚СЊ СЂРѕРІРЅРѕ РёР· 17 С†РёС„СЂ")
+        parser.error("SteamID64 must contain exactly 17 digits")
     account_id = int(steam_id64) - 76561197960265728
     if not 0 < account_id <= 0xFFFFFFFF:
-        parser.error("РЈРєР°Р·Р°РЅ РЅРµРєРѕСЂСЂРµРєС‚РЅС‹Р№ РёРЅРґРёРІРёРґСѓР°Р»СЊРЅС‹Р№ SteamID64")
+        parser.error("Invalid individual SteamID64")
     if not api_key and not (args.schema_json and args.inventory_json):
-        parser.error("РЈРєР°Р¶Рё STEAM_API_KEY РёР»Рё РїРµСЂРµРґР°Р№ РѕР±Р° JSON-С„Р°Р№Р»Р° РґР»СЏ РѕС„Р»Р°Р№РЅ-С‚РµСЃС‚Р°")
+        parser.error("Set STEAM_API_KEY or provide both JSON files for offline testing")
 
     try:
         catalog = json.loads(Path(args.catalog).read_text(encoding="utf-8"))
@@ -392,33 +404,33 @@ def main():
             inventory = client.get_player_items(steam_id64)
         rows, summary = process_inventory(schema, inventory, catalog, account_id)
         if not rows:
-            raise RuntimeError("Р’ РёРЅРІРµРЅС‚Р°СЂРµ РЅРµ РЅР°Р№РґРµРЅРѕ РЅРё РѕРґРЅРѕР№ С€Р°РїРєРё РёР· РєР°С‚Р°Р»РѕРіР°; РїСЂРµРґС‹РґСѓС‰РёР№ СѓСЃРїРµС€РЅС‹Р№ СЌРєСЃРїРѕСЂС‚ СЃРѕС…СЂР°РЅС‘РЅ")
+            raise RuntimeError("No catalog hats were found in the inventory; the previous successful export has been preserved")
         paths = write_outputs(Path(args.output_dir), rows, summary, steam_id64)
-        print("РЎРёРЅС…СЂРѕРЅРёР·Р°С†РёСЏ Р·Р°РІРµСЂС€РµРЅР°")
-        print(f"Р’СЃРµРіРѕ РЅР°РёРјРµРЅРѕРІР°РЅРёР№ РІ РєР°С‚Р°Р»РѕРіРµ: {summary['total_catalog_names']}")
-        print(f"РРјРµРµС‚СЃСЏ СѓРЅРёРєР°Р»СЊРЅС‹С… РЅР°РёРјРµРЅРѕРІР°РЅРёР№: {summary['owned_unique_names']}")
-        print(f"Р­РєР·РµРјРїР»СЏСЂРѕРІ С€Р°РїРѕРє: {summary['inventory_hat_instances']}")
-        print(f"Р”СѓР±Р»РёРєР°С‚РѕРІ СЃРІРµСЂС… РїРµСЂРІРѕРіРѕ СЌРєР·РµРјРїР»СЏСЂР°: {summary['duplicate_instances']}")
-        print(f"РЎРєСЂР°С„С‚РёР» Р»РёС‡РЅРѕ: {summary['crafted_by_me_instances']}")
-        print(f"РџСЂРѕРіСЂРµСЃСЃ РєРѕР»Р»РµРєС†РёРё: {summary['collection_progress_percent']:.2f}%")
+        print("Synchronization completed")
+        print(f"Catalog names: {summary['total_catalog_names']}")
+        print(f"Unique names owned: {summary['owned_unique_names']}")
+        print(f"Hat instances: {summary['inventory_hat_instances']}")
+        print(f"Duplicate instances beyond the first: {summary['duplicate_instances']}")
+        print(f"Crafted by me: {summary['crafted_by_me_instances']}")
+        print(f"Collection progress: {summary['collection_progress_percent']:.2f}%")
         print("CSV:", paths[0])
-        print("РљСЌС€:", paths[1])
+        print("Cache:", paths[1])
         if summary["names_without_schema_defindex"]:
-            print("Р’РќРРњРђРќРР•: РЅРµ СЃРѕРїРѕСЃС‚Р°РІР»РµРЅС‹ СЃ Defindex:", ", ".join(summary["names_without_schema_defindex"]))
+            print("WARNING: no Defindex mapping for:", ", ".join(summary["names_without_schema_defindex"]))
     except (OSError, ValueError, KeyError, RuntimeError, HTTPError, URLError) as exc:
-        print("РћС€РёР±РєР°:", exc, file=sys.stderr)
+        print("Error:", exc, file=sys.stderr)
         cache_path = Path(args.output_dir) / "tf2_last_successful_sync.json"
         if cache_path.is_file():
             try:
                 cached = json.loads(cache_path.read_text(encoding="utf-8"))
                 cached_summary = cached.get("summary", {})
-                print("\nРџРѕРєР°Р·Р°РЅС‹ РґР°РЅРЅС‹Рµ РїРѕСЃР»РµРґРЅРµР№ СѓСЃРїРµС€РЅРѕР№ СЃРёРЅС…СЂРѕРЅРёР·Р°С†РёРё вЂ” РћРќР РњРћР“РЈРў Р‘Р«РўР¬ РЈРЎРўРђР Р•Р’РЁРРњР.")
-                print("РџРѕСЃР»РµРґРЅРµРµ СѓСЃРїРµС€РЅРѕРµ РѕР±РЅРѕРІР»РµРЅРёРµ:", cached.get("updated_at", "РЅРµРёР·РІРµСЃС‚РЅРѕ"))
-                print("РџСЂРѕРіСЂРµСЃСЃ РєРѕР»Р»РµРєС†РёРё:", str(cached_summary.get("collection_progress_percent", "вЂ”")) + "%")
-                print("РРјРµРµС‚СЃСЏ РЅР°РёРјРµРЅРѕРІР°РЅРёР№:", cached_summary.get("owned_unique_names", "вЂ”"))
-                print("Р”СѓР±Р»РёРєР°С‚РѕРІ:", cached_summary.get("duplicate_instances", "вЂ”"))
+                print("\nShowing data from the last successful sync — IT MAY BE OUTDATED.")
+                print("Last successful update:", cached.get("updated_at", "unknown"))
+                print("Collection progress:", str(cached_summary.get("collection_progress_percent", "—")) + "%")
+                print("Names owned:", cached_summary.get("owned_unique_names", "—"))
+                print("Duplicates:", cached_summary.get("duplicate_instances", "—"))
             except (OSError, ValueError):
-                print("РќРµ СѓРґР°Р»РѕСЃСЊ РїСЂРѕС‡РёС‚Р°С‚СЊ Р»РѕРєР°Р»СЊРЅС‹Р№ РєСЌС€ РїСЂРµРґС‹РґСѓС‰РµР№ СЃРёРЅС…СЂРѕРЅРёР·Р°С†РёРё.")
+                print("Could not read the local cache from the previous sync.")
         sys.exit(1)
 
 

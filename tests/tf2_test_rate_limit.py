@@ -44,19 +44,19 @@ def simulate_429(retry_after=None):
 
         assert calls["count"] == 1, f"429 should stop after one request; got {calls['count']}"
         assert sleep_mock.call_count == 0, "429 must not trigger automatic retry waits."
-        assert "HTTP 429" in message and "остановлены" in message, message
+        assert "HTTP 429" in message and "requests stopped" in message, message
         return message
 
 
 # A Retry-After longer than the 5-minute fallback must be respected.
 message_header = simulate_429(600)
-assert "600 сек" in message_header, message_header
+assert "600 seconds" in message_header, message_header
 print("PASS: HTTP 429 with Retry-After: 600 is reported as a 600-second wait.")
 print("PASS: exactly one simulated request; no automatic retry or sleep.")
 
 # Missing Retry-After must use the 300-second minimum fallback.
 message_fallback = simulate_429()
-assert "300 сек" in message_fallback, message_fallback
+assert "300 seconds" in message_fallback, message_fallback
 print("PASS: HTTP 429 without Retry-After uses the 300-second minimum.")
 print("PASS: exactly one simulated request; no automatic retry or sleep.")
 

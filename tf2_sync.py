@@ -29,6 +29,17 @@ CLASSES = ['Scout','Soldier','Pyro','Demoman','Heavy','Engineer','Medic','Sniper
 CATEGORIES = ['Multi-class','All-class',*CLASSES]
 API = 'https://api.steampowered.com/IEconItems_440'
 
+def format_crafting_method(value):
+    """Normalize legacy Russian catalog labels for English output."""
+    if not value:
+        return 'Standard crafting'
+    text = str(value).strip()
+    translations = {
+        'стандартная ковка': 'Standard crafting',
+        'особый рецепт': 'Special recipe',
+    }
+    return translations.get(text.casefold(), text)
+
 def name_key(name):
     name = str(name or '').strip().replace('’',"'").lower()
     if name.startswith('the '): name = name[4:]
@@ -46,9 +57,9 @@ def fetch_json(endpoint, params):
                 return json.load(response)
         except HTTPError as ex:
             if ex.code not in (429,500,502,503,504) or retry == 3:
-                raise RuntimeError(f'{endpoint}: HTTP {ex.code} (проверьте Steam API key / статус API)') from ex
+                raise RuntimeError(f'{endpoint}: HTTP {ex.code} (check the Steam API key / API status)') from ex
         except (URLError,TimeoutError) as ex:
-            if retry == 3: raise RuntimeError(f'{endpoint}: нет соединения со Steam API: {ex}') from ex
+            if retry == 3: raise RuntimeError(f'{endpoint}: no connection to the Steam API: {ex}') from ex
         time.sleep(2 ** retry)
 
 def get_schema(key):
@@ -67,14 +78,14 @@ def get_schema(key):
         visited.add(nxt)
         start=nxt
         time.sleep(.2)
-    if len(all_items)<500: raise RuntimeError(f'GetSchemaItems вернул всего {len(all_items)} предметов — ответ неполный')
+    if len(all_items)<500: raise RuntimeError(f'GetSchemaItems returned only {len(all_items)} items — incomplete response')
     return all_items
 
 def get_player_items(key, steam_id64):
     resp=fetch_json('GetPlayerItems',{'key':key,'steamid':str(steam_id64)}).get('result',{})
     if as_int(resp.get('status')) != 1:
-        raise RuntimeError('GetPlayerItems вернул статус '+str(resp.get('status'))+' — инвентарь не доступен' + '; Steam response: ' + json.dumps(resp, ensure_ascii=False))
-    if not isinstance(resp.get('items'),list): raise RuntimeError('GetPlayerItems: отсутствует массив items')
+        raise RuntimeError('GetPlayerItems returned status '+str(resp.get('status'))+' — inventory is unavailable' + '; Steam response: ' + json.dumps(resp, ensure_ascii=False))
+    if not isinstance(resp.get('items'),list): raise RuntimeError('GetPlayerItems: items array is missing')
     return resp['items']
 
 def load_items(path, is_schema):
@@ -82,7 +93,7 @@ def load_items(path, is_schema):
     if isinstance(raw,list): return raw
     result=raw.get('result',raw) if isinstance(raw,dict) else {}
     vals=result.get('items',[])
-    if not isinstance(vals,list): raise ValueError(f'В {path} отсутствует массив items')
+    if not isinstance(vals,list): raise ValueError(f'File {path} is missing an items array')
     return vals
 
 def category_for(schema_item, fallback):
@@ -117,12 +128,12 @@ def process(schema, owned, catalog, account_id):
     # Keep the 5 special-recipe cosmetics in addition to the actual current
     # craft_class=hat set. If the live schema has more hats, include them.
     keys=set(hats)
-    keys.update(key for key,obj in baseline_by_key.items() if obj.get('recipe')=='Особый рецепт')
+    keys.update(key for key,obj in baseline_by_key.items() if obj.get('recipe')=='Special recipe')
     # Preserve baseline hats only if the schema does not know their craftability:
     # show unverified rather than silently treating them as absent.
     missing_baseline=[obj for key,obj in baseline_by_key.items() if key not in keys]
     if len(hats)<500:
-        raise RuntimeError(f'Из схемы выделено только {len(hats)} craft_class=hat: проверьте полноту GetSchemaItems')
+        raise RuntimeError(f'Only {len(hats)} craft_class=hat: check whether GetSchemaItems is complete')
     keys.update(baseline_by_key)  # allows explicit reconciliation if schema differs
     owned_by_def=defaultdict(list)
     for item in owned:
@@ -139,17 +150,17 @@ def process(schema, owned, catalog, account_id):
         found=[o for d in defs for o in owned_by_def[d] if check_maker(o, account_id)]
         complete=bool(defs)
         # No defindex is not a negative result: avoid false unchecked flags.
-        status='☑ Скрафтил' if found else ('☐ Не скрафтил' if complete else '☐ Не проверено')
+        status='☑ Crafted by me' if found else ('☐ Not crafted by me' if complete else '☐ Not checked')
         rows.append({
-            'Категория':category,'Название':canonical,'Скрафтил я?':status,
+            'Category':category,'Name':canonical,'Crafted by me?':status,
             'Defindex':', '.join(map(str,defs)),
-            'Мои Asset IDs':', '.join(str(x.get('id','')) for x in found),
+            'My Asset IDs':', '.join(str(x.get('id','')) for x in found),
             'Crafter AccountID':str(account_id) if found else '',
-            'Способ':baseline.get('recipe') or 'Стандартная ковка',
-            'Подтверждение':'атрибут 228 совпал' if found else ('не найден в полном инвентаре' if complete else 'нет defindex в схеме'),
+            'Method':format_crafting_method(baseline.get('recipe')),
+            'Confirmation':'attribute 228 matched' if found else ('not found in the complete inventory' if complete else 'no defindex in schema'),
         })
     rank={name:index for index,name in enumerate(CATEGORIES)}
-    rows.sort(key=lambda o:(rank.get(o['Категория'],999),o['Название'].casefold()))
+    rows.sort(key=lambda o:(rank.get(o['Category'],999),o['Name'].casefold()))
     return rows,missing_baseline,len(hats)
 
 def default_env_value(variable):
@@ -177,9 +188,9 @@ def default_env_value(variable):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--api-key',default='',help='лучше указать через переменную окружения STEAM_API_KEY')
-    parser.add_argument('--schema-json',help='вместо сети взять сохранённый ответ GetSchemaItems (полный массив)')
-    parser.add_argument('--inventory-json',help='вместо сети взять сохранённый ответ GetPlayerItems')
+    parser.add_argument('--api-key',default='',help='prefer setting it via the environment variable STEAM_API_KEY')
+    parser.add_argument('--schema-json',help='use a saved response instead of network access GetSchemaItems (full array)')
+    parser.add_argument('--inventory-json',help='use a saved response instead of network access GetPlayerItems')
     parser.add_argument('--catalog',default=str(Path(__file__).with_name('tf2_craft_catalog.json')))
     parser.add_argument('--output-dir',default='.')
     args=parser.parse_args()
@@ -196,12 +207,12 @@ def main():
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if not args.api_key and (not args.schema_json or not args.inventory_json):
-        parser.error('Нужен STEAM_API_KEY или оба параметра --schema-json и --inventory-json')
+        parser.error('STEAM_API_KEY or both parameters are required --schema-json and --inventory-json')
     try:
         base=json.loads(Path(args.catalog).read_text(encoding='utf-8'))
         schema=load_items(args.schema_json,True) if args.schema_json else get_schema(args.api_key)
         items=load_items(args.inventory_json,False) if args.inventory_json else get_player_items(args.api_key, steam_id64)
-        if not items: raise RuntimeError('Инвентарь пуст: проверьте доступность и SteamID')
+        if not items: raise RuntimeError('Inventory is empty: check its visibility and SteamID')
         rows,unmatched,hat_count=process(schema,items,base,account_id)
         dst=Path(args.output_dir)
         dst.mkdir(parents=True,exist_ok=True)
@@ -214,14 +225,14 @@ def main():
                 'schema_craft_class_hat_count':hat_count,'items':rows,
                 'baseline_names_not_in_live_crafting_pool':[o['name'] for o in unmatched]}
         (dst/'tf2_verified_catalog.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
-        counts=Counter(row['Скрафтил я?'] for row in rows)
+        counts=Counter(row['Crafted by me?'] for row in rows)
         print('SteamID64:',steam_id64,'AccountID:',account_id)
-        print('В инвентаре:',len(items),'Всего крафтовых наименований:',len(rows),'Из схемы craft_class=hat:',hat_count)
-        print('Отметки:',dict(counts))
-        print('Готово: tf2_verified_catalog.csv и tf2_verified_catalog.json')
-        if unmatched:print('Важно: названий из прежнего каталога без craft_class=hat:',len(unmatched))
+        print('Inventory:',len(items),'Craftable names:',len(rows),'Schema entries with craft_class=hat:',hat_count)
+        print('Statuses:',dict(counts))
+        print('Done: tf2_verified_catalog.csv and tf2_verified_catalog.json')
+        if unmatched:print('Note: names from the previous catalog without craft_class=hat:',len(unmatched))
     except (RuntimeError,ValueError,KeyError,OSError,HTTPError,URLError) as e:
-        print('Ошибка:',e,file=sys.stderr)
+        print('Error:',e,file=sys.stderr)
         sys.exit(1)
 
 if __name__=='__main__':main()
